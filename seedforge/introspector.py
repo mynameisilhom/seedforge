@@ -51,12 +51,12 @@ def create_introspector(db_url: str) -> "Introspector":
     parsed = urlparse(db_url)
     scheme = parsed.scheme.lower()
 
-    if scheme in ("postgresql", "postgres", "postgresql+psycopg2"):
+    if scheme in ("postgresql", "postgres", "psql", "postgresql+psycopg2", "pg"):
         return PostgresIntrospector(db_url)
     elif scheme in ("mysql", "mysql+pymysql", "mariadb"):
         return MySQLIntrospector(db_url)
     else:
-        raise ValueError(f"Unsupported database: {scheme}. Supported: postgresql, mysql")
+        raise ValueError(f"Unsupported database: {scheme}. Supported: postgresql/psql/pg, mysql/mariadb")
 
 
 class Introspector:
