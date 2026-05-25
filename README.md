@@ -11,24 +11,29 @@ seedforge generate --rows 1000
 # Done. 40 tables filled in 3 seconds.
 ```
 
-## Why not Faker?
+## Features
 
-| | Faker | SeedForge |
-|---|---|---|
-| Reads DB schema | No | Yes |
-| FK integrity | Manual | Automatic |
-| UNIQUE / ENUM / CHECK | Manual | Automatic |
-| Insert order | Manual | Topological sort |
-| Insert into DB | Write your own | One command |
-| Schema changed? | Rewrite script | Re-run |
-| Code required | Yes, lots | None |
-
-**Faker generates values. SeedForge fills databases.**
+- **Zero-config** — reads your DB schema automatically, no setup needed
+- **FK integrity** — resolves foreign keys via topological sort, inserts in correct order
+- **Smart heuristics** — 80+ column name patterns for realistic data (`email` → real email, `price` → decimal, `role` → admin/user/editor)
+- **Deterministic** — use `--seed` to get the same data every time
+- **AI-powered** — optional Claude AI integration for maximum realism
+- **Export** — SQL or JSON file output
+- **Privacy-first** — runs entirely locally, your data never leaves your machine
 
 ## Installation
 
 ```bash
 pip install seedforge
+
+# With MySQL support
+pip install seedforge[mysql]
+
+# With AI support (Claude API)
+pip install seedforge[ai]
+
+# Everything
+pip install seedforge[all]
 ```
 
 ## Quick Start
@@ -96,13 +101,22 @@ seedforge generate --tables orders,payments --rows 50
 seedforge generate --rows 100 --clean
 ```
 
+### 4. AI Generate (optional)
+
+```bash
+export ANTHROPIC_API_KEY=sk-...
+seedforge ai-generate --rows 20
+```
+
+Uses Claude AI to generate context-aware data with maximum realism.
+
 ## How It Works
 
-1. **Schema introspection** — connects to PostgreSQL, reads `information_schema` to get tables, columns, types, FK relationships, UNIQUE/CHECK constraints, ENUMs
+1. **Schema introspection** — connects to your database, reads `information_schema` to get tables, columns, types, FK relationships, constraints, ENUMs
 2. **Dependency graph** — builds a directed graph from FK relationships, runs topological sort to determine insertion order (parents first)
-3. **Smart heuristics** — maps column names to appropriate Faker generators (`email` → realistic email, `phone` → phone number, `created_at` → recent datetime)
+3. **Smart heuristics** — maps column names to appropriate generators (`email` → realistic email, `phone` → phone number, `created_at` → recent datetime)
 4. **FK resolution** — child rows automatically reference real IDs from already-generated parent rows
-5. **Batch insert** — uses `execute_values` for fast bulk insertion with proper transaction handling
+5. **Batch insert** — fast bulk insertion with proper transaction handling
 
 ## Column Name Heuristics
 
@@ -121,13 +135,16 @@ SeedForge automatically detects what kind of data to generate based on column na
 | `price`, `amount`, `total` | `49.99` |
 | `url`, `website` | `https://example.com` |
 | `avatar`, `image_url` | `https://picsum.photos/seed/123/400/300` |
+| `role` | `admin`, `user`, `moderator` |
+| `status` | `active`, `pending`, `completed` |
+| `plan` | `free`, `pro`, `enterprise` |
 | `created_at`, `updated_at` | Recent datetime |
 | `is_active`, `verified` | `true` (85% bias) |
 | `is_deleted`, `archived` | `false` (90% bias) |
 | `password` | SHA-256 hash |
 | `token`, `api_key` | Random hex string |
 | `uuid`, `guid` | Valid UUID v4 |
-| ...and 50+ more patterns | |
+| ...and 60+ more patterns | |
 
 ## Configuration
 
@@ -141,18 +158,13 @@ seed: 42  # optional, for deterministic generation
 exclude_tables:
   - _prisma_migrations
   - django_migrations
-custom_generators:
-  users.role: 
-    type: random_element
-    values: [admin, user, moderator]
 ```
 
 ## Supported Databases
 
 - [x] PostgreSQL
-- [ ] MySQL (coming soon)
-- [ ] SQLite (coming soon)
-- [ ] MongoDB (planned)
+- [x] MySQL / MariaDB
+- [ ] SQLite (planned)
 
 ## Data Privacy
 
