@@ -9,7 +9,7 @@ from typing import Optional
 from pathlib import Path
 
 from seedforge.config import Config, DEFAULT_CONFIG_FILE
-from seedforge.introspector import Introspector
+from seedforge.introspector import create_introspector
 from seedforge.graph import DependencyGraph
 from seedforge.generators import DataGenerator
 from seedforge.inserter import BatchInserter
@@ -31,7 +31,7 @@ def connect(
     console.print(f"\n[bold blue]Connecting to database...[/bold blue]")
 
     try:
-        introspector = Introspector(db_url)
+        introspector = create_introspector(db_url)
         info = introspector.get_db_info()
         introspector.close()
 
@@ -109,7 +109,7 @@ def generate(
     db_url = _resolve_db_url(db_url)
 
     with console.status("[bold blue]Reading schema...[/bold blue]"):
-        introspector = Introspector(db_url)
+        introspector = create_introspector(db_url)
         all_tables = introspector.get_tables(schema)
 
     if not all_tables:
@@ -159,7 +159,8 @@ def generate(
         console.print(f"\n[yellow]Dry run — no data inserted.[/yellow]")
         _show_preview(generated_data, order)
     else:
-        inserter = BatchInserter(introspector.connection)
+        engine = introspector.get_db_info().get("engine", "PostgreSQL")
+        inserter = BatchInserter(introspector.connection, engine=engine)
         if clean:
             with console.status("[yellow]Cleaning tables...[/yellow]"):
                 inserter.truncate_tables(order)
@@ -168,6 +169,66 @@ def generate(
         with console.status("[bold blue]Inserting data...[/bold blue]"):
             inserter.insert_all(generated_data, all_tables, order)
         console.print(f"\n[bold green]Done![/bold green] Inserted {sum(len(d) for d in generated_data.values())} rows into {len(order)} tables.\n")
+
+    introspector.close()
+
+
+@app.command()
+def ai_generate(
+    db_url: Optional[str] = typer.Argument(None, help="Database connection string"),
+    rows: int = typer.Option(20, "--rows", "-r", help="Rows per table (max 50 for AI)"),
+    schema: str = typer.Option("public", help="Database schema"),
+    api_key: Optional[str] = typer.Option(None, "--api-key", envvar="ANTHROPIC_API_KEY", help="Anthropic API key"),
+    export: Optional[str] = typer.Option(None, "--export", "-e", help="Export to file (sql/json)"),
+):
+    """Generate data using Claude AI for maximum realism (requires ANTHROPIC_API_KEY)."""
+    from seedforge.ai import generate_with_ai
+
+    if not api_key:
+        console.print("[red]Set ANTHROPIC_API_KEY or use --api-key[/red]")
+        raise typer.Exit(1)
+
+    db_url = _resolve_db_url(db_url)
+    rows = min(rows, 50)
+
+    with console.status("[bold blue]Reading schema...[/bold blue]"):
+        introspector = create_introspector(db_url)
+        all_tables = introspector.get_tables(schema)
+
+    if not all_tables:
+        console.print("[yellow]No tables found.[/yellow]")
+        introspector.close()
+        raise typer.Exit(0)
+
+    from seedforge.graph import DependencyGraph
+    graph = DependencyGraph(all_tables)
+    order = graph.topological_sort()
+
+    console.print(f"\n[bold]AI generating {rows} rows for {len(order)} tables[/bold]\n")
+
+    generated_data = {}
+    for table_name in order:
+        table = all_tables[table_name]
+        columns = [
+            {"name": c.name, "type": c.data_type, "nullable": c.nullable}
+            for c in table.columns
+            if not (c.is_primary and c.is_serial)
+        ]
+
+        with console.status(f"[blue]AI generating {table_name}...[/blue]"):
+            data = generate_with_ai(table_name, columns, rows, api_key=api_key)
+
+        if data:
+            generated_data[table_name] = data
+            console.print(f"  [green]✓[/green] {table_name}: {len(data)} rows (AI)")
+        else:
+            console.print(f"  [yellow]⚠[/yellow] {table_name}: AI failed, skipping")
+
+    if export:
+        _export_data(export, generated_data, all_tables, order)
+    else:
+        console.print(f"\n[bold green]Done![/bold green] Generated {sum(len(d) for d in generated_data.values())} rows.")
+        _show_preview(generated_data, order)
 
     introspector.close()
 
